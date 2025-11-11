@@ -384,36 +384,6 @@ def mcmc_power_samp(p : AutoregressiveSampler, context, temp, mcmc_steps, max_ne
 
         4. 提前终止：
            如果生成了 EOS token，提前返回
-
-    性能指标：
-        - 计算成本：E_tokens ≈ (N_MCMC * T^2) / (4B)
-        - 理想接受率：20%-50%
-        - 接受率过低：考虑增大 temp 或增加 mcmc_steps
-        - 接受率过高：考虑减小 temp（增大 α）
-
-    与其他方法对比：
-        vs. 低温采样：
-            ✅ 全局优化（而非贪婪）
-            ✅ 保持多样性
-            ❌ 计算成本更高
-
-        vs. RL 微调：
-            ✅ 无需训练
-            ✅ 不损失多样性
-            ❌ 推理时计算成本高
-
-    使用示例：
-        ```python
-        gen, _, _, accept_ratio = mcmc_power_samp(
-            p=autoreg_sampler,
-            context=input_ids,
-            temp=0.25,        # α=4
-            mcmc_steps=10,
-            max_new_tokens=3072,
-            block_num=16
-        )
-        print(f"接受率: {accept_ratio:.2%}")
-        ```
     """
     c = len(context)  # 上下文长度（固定不变的部分）
     print(f'alpha: {1/temp}')  # 打印幂参数 α
