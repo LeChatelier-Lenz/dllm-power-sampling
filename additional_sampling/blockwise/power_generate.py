@@ -86,25 +86,19 @@ def generate(model, prompt, attention_mask=None, steps=128, gen_length=128, bloc
                 logits, un_logits = torch.chunk(logits, 2, dim=0)
                 logits = un_logits + (cfg_scale + 1) * (logits - un_logits)
             else:
-                # logits 是未归一化的原始对数概率，不是 softmax 后的概率。
                 logits = model(x, attention_mask=attention_mask).logits
 
             if logits_eos_inf:
                 logits[:, :, 126081] = -torch.inf
 
-            # 纯 argmax(logits) 是完全确定性的（贪婪），每次都选最高概率的 token
-            # 加入 Gumbel 噪声后，可以避免陷入局部最优，通过随机性跳出次优解
             logits_with_noise = add_gumbel_noise(logits, temperature=temperature)
-            # x0 是当前步骤预测的完整序列
             x0 = torch.argmax(logits_with_noise, dim=-1) # b, l
             
             if confidence_eos_eot_inf:
                 logits_with_noise[:, :, 126081] = logits[:, :, 126348] = -torch.inf
 
             if remasking == 'low_confidence':
-                # 将原始 logits 转换为概率分布
                 p = F.softmax(logits, dim=-1)
-                # 每个位置预测的 token 的概率（置信度）
                 x0_p = torch.squeeze(
                     torch.gather(p, dim=-1, index=torch.unsqueeze(x0, -1)), -1) # b, l
             elif remasking == 'random':
@@ -112,17 +106,13 @@ def generate(model, prompt, attention_mask=None, steps=128, gen_length=128, bloc
             else:
                 raise NotImplementedError(remasking)
 
-            # 限制只处理当前块和之前的块
             x0_p[:, prompt.shape[1] + (num_block + 1) * block_length:] = -np.inf
 
-            # 如果位置是 mask（True），使用预测值 x0, 如果位置不是 mask（False），保持原值 x
             x0 = torch.where(mask_index, x0, x)
-            # 如果位置是 mask，使用置信度 x0_p, 否则设为 -inf，确保不会选择非 mask 位置
             confidence = torch.where(mask_index, x0_p, -np.inf)
 
             transfer_index = torch.zeros_like(x0, dtype=torch.bool, device=x0.device)
             for j in range(confidence.shape[0]):
-                # num_transfer_tokens[j, i]: 第 j 个样本在第 i 步应该更新的 token 数量
                 _, select_index = torch.topk(confidence[j], k=num_transfer_tokens[j, i])
                 transfer_index[j, select_index] = True
             x[transfer_index] = x0[transfer_index]
